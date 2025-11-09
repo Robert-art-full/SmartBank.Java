@@ -1,0 +1,229 @@
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.logging.Logger;
+
+public class SmartBank {
+ private static final Map<String, Conta> contas = new HashMap<>();
+ private static final Scanner sc = new Scanner(System.in);
+
+ public static void main(String[] args) {
+ System.out.println("🏦 Bem-vindo ao SmartBank (Java + Log4j + POO)\n");
+
+ while (true) {
+ System.out.println("\n===== MENU PRINCIPAL =====");
+ System.out.println("1️⃣ Criar conta");
+ System.out.println("2️⃣ Entrar na conta");
+ System.out.println("3️⃣ Listar contas");
+ System.out.println("0️⃣ Sair");
+ System.out.print("Escolha: ");
+
+ switch (sc.nextLine()) {
+ case "1" -> criarConta();
+ case "2" -> login();
+ case "3" -> listarContas();
+ case "0" -> {
+ System.out.println("👋 Obrigado por usar o SmartBank!");
+ return;
+ }
+ default -> System.out.println("❌ Opção inválida.");
+ }
+ }
+ }
+
+ private static void criarConta() {
+ System.out.print("Nome do titular: ");
+ String nome = sc.nextLine().trim();
+ if (contas.containsKey(nome)) {
+ System.out.println("⚠️ Já existe uma conta com esse nome.");
+ return;
+ }
+
+ System.out.print("Defina uma senha: ");
+ String senha = sc.nextLine();
+ contas.put(nome, new Conta(nome, senha));
+ System.out.println("✅ Conta criada com sucesso!");
+ }
+
+ private static void login() {
+ System.out.print("Nome da conta: ");
+ String nome = sc.nextLine();
+ Conta conta = contas.get(nome);
+
+ if (conta == null) {
+ System.out.println("❌ Conta não encontrada.");
+ return;
+ }
+
+ System.out.print("Senha: ");
+ String senha = sc.nextLine();
+
+ if (conta.autenticar(senha)) menuConta(conta);
+ else System.out.println("❌ Senha incorreta.");
+ }
+
+ private static void listarContas() {
+ System.out.println("\n📋 Contas registradas:");
+ contas.keySet().forEach(System.out::println);
+ }
+
+ private static void menuConta(Conta conta) {
+ while (true) {
+ System.out.println("\n===== CONTA: " + conta.getTitular() + " =====");
+ System.out.println("1️⃣ Depositar");
+ System.out.println("2️⃣ Sacar");
+ System.out.println("3️⃣ Transferir");
+ System.out.println("4️⃣ Extrato");
+ System.out.println("0️⃣ Sair");
+ System.out.print("Escolha: ");
+
+ switch (sc.nextLine()) {
+ case "1" -> new Deposito().executar(conta);
+ case "2" -> new Saque().executar(conta);
+ case "3" -> new Transferencia(contas).executar(conta);
+ case "4" -> new Extrato().executar(conta);
+ case "0" -> {
+ System.out.println("Saindo...");
+ return;
+ }
+ default -> System.out.println("❌ Opção inválida.");
+ }
+ }
+ }
+
+ // =========================
+ // ===== CLASSES INTERNAS ====
+ // =========================
+
+ interface OperacaoBancaria {
+ void executar(Conta conta);
+ }
+
+ static class Conta {
+ private static final Logger logger = Logger.getLogger(String.valueOf(Conta.class));
+
+ private final String titular;
+ private final String senhaHash;
+ private double saldo;
+ private final List<String> historico = new ArrayList<>();
+
+ public Conta(String titular, String senha) {
+ this.titular = titular;
+ this.senhaHash = hashSenha(senha);
+ this.saldo = 0.0;
+ registrar("Conta criada para " + titular);
+ }
+
+ public String getTitular() { return titular; }
+
+ public boolean autenticar(String senha) {
+ return senhaHash.equals(hashSenha(senha));
+ }
+
+ public void depositar(double valor) {
+ if (valor <= 0) {
+ logger.warning("Depósito inválido.");
+ return;
+ }
+ saldo += valor;
+ registrar("Depósito de R$ " + valor);
+ }
+
+ public void sacar(double valor) {
+ if (valor <= 0 || valor > saldo) {
+ logger.warning("Tentativa de saque inválida.");
+ return;
+ }
+ saldo -= valor;
+ registrar("Saque de R$ " + valor);
+ }
+
+ public void transferir(Conta destino, double valor) {
+ if (valor <= 0 || valor > saldo) {
+ logger.warning("Transferência inválida.");
+ return;
+ }
+ saldo -= valor;
+ destino.saldo += valor;
+ registrar("Transferência de R$ " + valor + " para " + destino.titular);
+ destino.registrar("Transferência de R$ " + valor + " recebida de " + this.titular);
+ }
+
+ public void exibirExtrato() {
+ logger.info("📜 Extrato de " + titular);
+ historico.forEach(logger::info);
+ logger.info(String.format("💰 Saldo atual: R$ %.2f", saldo));
+ }
+
+ private void registrar(String acao) {
+ String data = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"));
+ historico.add("[" + data + "] " + acao);
+ }
+
+ private static String hashSenha(String senha) {
+ try {
+ MessageDigest md = MessageDigest.getInstance("SHA-256");
+ byte[] hash = md.digest(senha.getBytes());
+ StringBuilder sb = new StringBuilder();
+ for (byte b : hash) sb.append(String.format("%02x", b));
+ return sb.toString();
+ } catch (Exception e) {
+ throw new RuntimeException("Erro ao criptografar senha.", e);
+ }
+ }
+ }
+
+ static class Deposito implements OperacaoBancaria {
+ @Override
+ public void executar(Conta conta) {
+ System.out.print("Valor do depósito: ");
+ double valor = sc.nextDouble();
+ sc.nextLine();
+ conta.depositar(valor);
+ }
+ }
+
+ static class Saque implements OperacaoBancaria {
+ @Override
+ public void executar(Conta conta) {
+ System.out.print("Valor do saque: ");
+ double valor = sc.nextDouble();
+ sc.nextLine();
+ conta.sacar(valor);
+ }
+ }
+
+ static class Transferencia implements OperacaoBancaria {
+ private final Map<String, Conta> contas;
+
+ public Transferencia(Map<String, Conta> contas) {
+ this.contas = contas;
+ }
+
+ @Override
+ public void executar(Conta conta) {
+ System.out.print("Conta de destino: ");
+ String destinoNome = sc.nextLine();
+ Conta destino = contas.get(destinoNome);
+
+ if (destino == null) {
+ System.out.println("❌ Conta de destino não encontrada.");
+ return;
+ }
+
+ System.out.print("Valor da transferência: ");
+ double valor = sc.nextDouble();
+ sc.nextLine();
+ conta.transferir(destino, valor);
+ }
+ }
+
+ static class Extrato implements OperacaoBancaria {
+ @Override
+ public void executar(Conta conta) {
+ conta.exibirExtrato();
+ }
+ }
+}
+
